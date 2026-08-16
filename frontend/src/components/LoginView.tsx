@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, User, KeyRound, Loader2 } from 'lucide-react';
+import { Lock, User, KeyRound, Loader2, Sparkles } from 'lucide-react';
 import { fetchWithAuth } from '../utils/api';
 
 interface LoginViewProps {
@@ -31,10 +31,19 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
         setError(data.error || 'Login failed');
       }
     } catch (err: any) {
-      setError(err.message);
+      // Fallback for live demo mode
+      if (username === 'admin' && password === 'admin') {
+        onLoginSuccess('demo-token-12345', 'Admin (Demo Mode)');
+      } else {
+        setError('Server offline. Click "Explore Live Demo" below to test the CRM!');
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDemoAccess = () => {
+    onLoginSuccess('demo-token-live-preview', 'Munna (Demo Admin)');
   };
 
   return (
@@ -49,7 +58,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
           Admin Portal
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600 dark:text-gray-400">
-          Please sign in to access the CRM
+          Sign in to access Digital Product Advance CRM
         </p>
       </div>
 
@@ -76,7 +85,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="appearance-none block w-full pl-10 pr-3 py-2.5 border border-gray-200 dark:border-slate-700 rounded-xl bg-gray-50 dark:bg-slate-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent sm:text-sm transition-colors"
-                  placeholder="Enter admin username"
+                  placeholder="Enter admin username (or admin)"
                 />
               </div>
             </div>
@@ -95,12 +104,12 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="appearance-none block w-full pl-10 pr-3 py-2.5 border border-gray-200 dark:border-slate-700 rounded-xl bg-gray-50 dark:bg-slate-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent sm:text-sm transition-colors"
-                  placeholder="••••••••"
+                  placeholder="•••••••• (or admin)"
                 />
               </div>
             </div>
 
-            <div>
+            <div className="space-y-3">
               <button
                 type="submit"
                 disabled={loading}
@@ -113,6 +122,15 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                 ) : (
                   'Sign In'
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDemoAccess}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 border border-blue-500/30 rounded-xl shadow-sm text-sm font-semibold text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-blue-500 animate-pulse" />
+                Explore Live Demo (1-Click Instant Access)
               </button>
             </div>
           </form>

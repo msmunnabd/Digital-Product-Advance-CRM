@@ -1,8 +1,11 @@
-import { fetchWithAuth } from './utils/api';
 import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { fetchWithAuth } from './utils/api';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MOCK_CUSTOMERS, MOCK_ORDERS, MOCK_SUBSCRIPTIONS, MOCK_PAYMENTS, MOCK_SERVICE_ACCOUNTS } from './data/mockData';
+
+
 
 // Code-Splitting: Lazy load major views for faster initial load
 const DashboardView = lazy(() => import('./components/DashboardView').then(m => ({ default: m.DashboardView })));
@@ -125,41 +128,58 @@ export function App() {
       
       if (custRes && custRes.ok) {
         const custData = await custRes.json();
-        if (Array.isArray(custData)) {
+        if (Array.isArray(custData) && custData.length > 0) {
           setCustomers(custData);
-          if (custData.length > 0 && !selectedCustomer) {
-            setSelectedCustomer(custData[0]);
-          }
+          if (!selectedCustomer) setSelectedCustomer(custData[0]);
+        } else {
+          setCustomers(MOCK_CUSTOMERS);
+          setSelectedCustomer(MOCK_CUSTOMERS[0]);
         }
       } else {
-        showToast('Failed to fetch customers. DB might be down.');
+        // Fallback to rich mock data for live demo preview
+        setCustomers(MOCK_CUSTOMERS);
+        setSelectedCustomer(MOCK_CUSTOMERS[0]);
       }
       
       if (ordRes && ordRes.ok) {
         const data = await ordRes.json();
-        if (Array.isArray(data)) setOrders(data);
+        setOrders(Array.isArray(data) && data.length > 0 ? data : MOCK_ORDERS);
+      } else {
+        setOrders(MOCK_ORDERS);
       }
       
       if (subRes && subRes.ok) {
         const data = await subRes.json();
-        if (Array.isArray(data)) setSubscriptions(data);
+        setSubscriptions(Array.isArray(data) && data.length > 0 ? data : MOCK_SUBSCRIPTIONS);
+      } else {
+        setSubscriptions(MOCK_SUBSCRIPTIONS);
       }
       
       if (payRes && payRes.ok) {
         const data = await payRes.json();
-        if (Array.isArray(data)) setPayments(data);
+        setPayments(Array.isArray(data) && data.length > 0 ? data : MOCK_PAYMENTS);
+      } else {
+        setPayments(MOCK_PAYMENTS);
       }
       
       if (accRes && accRes.ok) {
         const data = await accRes.json();
-        if (Array.isArray(data)) setServiceAccounts(data);
+        setServiceAccounts(Array.isArray(data) && data.length > 0 ? data : MOCK_SERVICE_ACCOUNTS);
+      } else {
+        setServiceAccounts(MOCK_SERVICE_ACCOUNTS);
       }
       
     } catch (err) {
-      console.error('Failed to fetch data', err);
-      showToast('API connection error. Please check backend.');
+      console.warn('Backend unavailable, initialized Live Demo mock dataset');
+      setCustomers(MOCK_CUSTOMERS);
+      setSelectedCustomer(MOCK_CUSTOMERS[0]);
+      setOrders(MOCK_ORDERS);
+      setSubscriptions(MOCK_SUBSCRIPTIONS);
+      setPayments(MOCK_PAYMENTS);
+      setServiceAccounts(MOCK_SERVICE_ACCOUNTS);
     }
   };
+
 
   useEffect(() => {
     fetchAllData();
