@@ -1,0 +1,21 @@
+{
+  "name": "ms-digital-crm",
+  "version": "1.0.0",
+  "description": "MS Digital CRM - Enterprise Customer & Subscription Management System",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "server": "node backend/server.js",
+    "build": "cd frontend && npm run build",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:backend": "cd backend && node server.js"
+  },
+  "keywords": [
+    "crm",
+    "digital-store",
+    "subscription-management",
+    "invoice-generator"
+  ],
+  "author": "MS Digital Store",
+  "license": "ISC"
+}

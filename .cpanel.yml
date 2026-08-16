@@ -1,0 +1,6 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/username/crm.msdigitalstore.com/
+    - /bin/cp -R * $DEPLOYPATH
+    - /bin/cp -R backend/* $DEPLOYPATH

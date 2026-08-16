@@ -1,0 +1,135 @@
+{
+  "customers": [
+    {
+      "id": "cust-sample-001",
+      "name": "Demo Customer",
+      "type": "Customer",
+      "facebook": "https://facebook.com/demo.profile",
+      "youtube": "",
+      "website": "https://example.com",
+      "address": "Dhaka, Bangladesh",
+      "notes": "Sample client for demonstration purposes",
+      "total_orders": 2,
+      "total_spent": "2400.00",
+      "due_amount": "0.00",
+      "status": "Active",
+      "avatar_url": null,
+      "initials": "DC",
+      "created_at": "2026-08-01T12:00:00.000Z",
+      "phones": [
+        "+880 1800-000000"
+      ],
+      "emails": [
+        "demo.customer@example.com"
+      ],
+      "totalOrders": 2,
+      "totalSpent": 2400,
+      "dueAmount": 0,
+      "avatarUrl": null,
+      "createdAt": "2026-08-01T12:00:00.000Z"
+    },
+    {
+      "id": "cust-sample-002",
+      "name": "Global Agency Partner",
+      "type": "Customer",
+      "facebook": "",
+      "youtube": "",
+      "website": "",
+      "address": "Chattogram, Bangladesh",
+      "notes": "Enterprise SaaS client",
+      "total_orders": 1,
+      "total_spent": "1500.00",
+      "due_amount": "0.00",
+      "status": "Active",
+      "avatar_url": null,
+      "initials": "GA",
+      "created_at": "2026-08-05T14:30:00.000Z",
+      "phones": [
+        "+880 1700-000000"
+      ],
+      "emails": [
+        "agency.partner@example.com"
+      ],
+      "totalOrders": 1,
+      "totalSpent": 1500,
+      "dueAmount": 0,
+      "avatarUrl": null,
+      "createdAt": "2026-08-05T14:30:00.000Z"
+    }
+  ],
+  "products": [
+    {
+      "id": "prod-001",
+      "name": "Google AI Pro (Subscription)",
+      "category": "AI Tools",
+      "price": 150,
+      "cost": 100,
+      "description": "Monthly Google AI Pro Subscription",
+      "image_url": "https://img.icons8.com/color/96/google-logo.png"
+    },
+    {
+      "id": "prod-002",
+      "name": "YouTube Premium (1 Year)",
+      "category": "Entertainment",
+      "price": 120,
+      "cost": 80,
+      "description": "Annual YouTube Premium Subscription",
+      "image_url": "https://img.icons8.com/color/96/youtube-play.png"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "sub-sample-001",
+      "share_token": "inv_demo_token_sample_1234567890",
+      "customerId": "cust-sample-001",
+      "service": "Google AI Pro",
+      "service_name": "Google AI Pro",
+      "plan": "Monthly",
+      "amount": 150,
+      "paidAmount": 150,
+      "dueAmount": 0,
+      "activationDate": "2026-08-01",
+      "renewalDate": "2026-09-01",
+      "status": "ACTIVE",
+      "assignedEmail": "sample.slot@gmail.com",
+      "supplierName": ""
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-sample-001",
+      "share_token": "inv_demo_token_sample_0987654321",
+      "customerId": "cust-sample-001",
+      "customerName": "Demo Customer",
+      "productName": "YouTube Premium (1 Year)",
+      "service_name": "YouTube Premium (1 Year)",
+      "amount": 120,
+      "paidAmount": 120,
+      "dueAmount": 0,
+      "paymentStatus": "Paid",
+      "deliveryStatus": "Completed",
+      "date": "2026-08-01"
+    }
+  ],
+  "service_accounts": [
+    {
+      "id": "sa-sample-001",
+      "email": "sample.slot.inventory@gmail.com",
+      "platform": "Google",
+      "totalSlots": 5,
+      "usedSlots": 1,
+      "renewalDate": "2026-12-31",
+      "status": "Active"
+    }
+  ],
+  "payments": [],
+  "company_settings": {
+    "company_name": "MS Digital Store",
+    "company_tagline": "YOUR TRUSTED DIGITAL SOLUTIONS PARTNER",
+    "company_phone": "+88 01889560141",
+    "company_address": "Dhaka, Bangladesh",
+    "invoice_title": "INVOICE",
+    "bill_to_label": "BILLED TO",
+    "currency": "৳"
+  }
+}
