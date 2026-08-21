@@ -1,0 +1,7 @@
+# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION
+PassengerAppRoot "/home/msdigita/crm.msdigitalstore.com"
+PassengerBaseURI "/"
+PassengerNodejs "/home/msdigita/nodevenv/crm.msdigitalstore.com/20/bin/node"
+PassengerAppType node
+PassengerStartupFile server.js
+# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION

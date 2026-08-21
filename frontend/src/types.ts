@@ -4,6 +4,7 @@ export type NavSection =
   | 'products'
   | 'sales'
   | 'subscriptions'
+  | 'whatsapp'
   | 'payments'
   | 'invoices'
   | 'reports'
@@ -14,7 +15,8 @@ export type NavSection =
   | 'backup'
   | 'customer-profile'
   | 'create-customer'
-  | 'invoice-settings';
+  | 'invoice-settings'
+  | 'admin-profile';
 
 export interface ServiceAccount {
   id: string;

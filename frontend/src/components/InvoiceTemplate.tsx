@@ -139,7 +139,7 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
                 {invoiceNo}
               </div>
               <div className="text-[12px] font-semibold text-slate-500 text-right">
-                Invoice Date: <span className="font-bold text-slate-800">{invoiceDate}</span>
+                Issue Date: <span className="font-bold text-slate-800">{invoiceDate}</span>
               </div>
             </div>
           </div>

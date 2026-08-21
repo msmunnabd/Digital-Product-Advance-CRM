@@ -13,6 +13,8 @@ import {
 import { MasterProductEditModal } from './MasterProductEditModal';
 import { AddPaymentModal } from './AddPaymentModal';
 import { AddProductModal } from './AddProductModal';
+import { SendEmailModal } from './SendEmailModal';
+import { SendWhatsAppModal } from './SendWhatsAppModal';
 import { fetchWithAuth } from '../utils/api';
 
 type TabType = 'Overview' | 'All Product';
@@ -62,7 +64,9 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [editedNotes, setEditedNotes] = useState(customer.notes || '');
-  
+  const [isUploading, setIsUploading] = useState(false);
+  const [emailingProduct, setEmailingProduct] = useState<any>(null);
+  const [whatsAppProduct, setWhatsAppProduct] = useState<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const [products, setProducts] = useState<any[]>([]);
@@ -74,7 +78,6 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
       .catch(err => console.error(err));
   }, []);
 
-  const [isUploading, setIsUploading] = useState(false);
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
 
   const [filterPayment, setFilterPayment] = useState('All');
@@ -342,75 +345,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   };
 
   const handleOpenWhatsApp = (product: any) => {
-    let targetPhone = primaryPhone;
-    if (!targetPhone) {
-      const entered = prompt('No primary phone found. Enter customer WhatsApp phone number:');
-      if (!entered) return;
-      targetPhone = entered;
-    }
-    const msg = `Hello ${customer.name}, this is MS Digital Store regarding your ${product.name} (${product.productStatus === 'Subscription' ? 'Subscription' : 'Order'}).`;
-    const url = formatWhatsAppLink(targetPhone, msg);
-    window.open(url, '_blank');
-  };
-
-  const handleSendEmail = async (type: 'invoice' | 'reminder', product: any) => {
-    const emailTo = prompt(`Enter customer email address to send ${type} (Default Primary):`, primaryEmail || '');
-    if (!emailTo) return;
-    
-    try {
-      const settingsRes = await fetchWithAuth('/api/company-settings');
-      const settings = await settingsRes.json();
-      
-      let html = type === 'invoice' 
-        ? (settings.invoice_email_template || '<p>Attached is your invoice.</p>') 
-        : (settings.reminder_email_template || '<p>Your subscription is expiring soon. Please renew.</p>');
-        
-      const invNumber = product.id.startsWith('INV-') 
-        ? product.id 
-        : `INV-${product.id.replace(/^(sub-|ord-|#ORD-?|#SUB-?)/i, '')}`;
-      const productDate = product.activationDate || product.date ? new Date(product.activationDate || product.date).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A';
-      const renewalDate = product.renewalDate || product.expireDate ? new Date(product.renewalDate || product.expireDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A';
-      const invoiceLink = `${window.location.origin}/invoice/${product.id}`;
-      const amountStr = `${currency}${Number(product.amount || 0).toLocaleString()}`;
-      const paidStr = `${currency}${Number(product.paidAmount || 0).toLocaleString()}`;
-      const dueStr = `${currency}${Number(product.dueAmount || 0).toLocaleString()}`;
-      const accountDetails = product.assignedEmail || product.accountDetails || 'Provided in account';
-
-      html = html
-        .replace(/\[Customer Name\]/g, customer.name || 'Customer')
-        .replace(/\[Product Name\]/g, product.name || product.serviceName || 'Digital Subscription')
-        .replace(/\[Invoice Number\]/g, invNumber)
-        .replace(/\[Date\]/g, productDate)
-        .replace(/\[Purchase Date\]/g, productDate)
-        .replace(/\[Due Date\]/g, renewalDate)
-        .replace(/\[Renewal Date\]/g, renewalDate)
-        .replace(/\[Amount\]/g, amountStr)
-        .replace(/\[Paid Amount\]/g, paidStr)
-        .replace(/\[Due Amount\]/g, dueStr)
-        .replace(/\[Invoice Link\]/g, invoiceLink)
-        .replace(/\[Account Details\]/g, accountDetails)
-        .replace(/\[Payment Notice\]/g, settings.due_payment_notice || 'বিকাশ / নগদ / রকেট (Personal): 01889560141\nঅনুগ্রহ করে আপনার বকেয়া টাকা দ্রুত পরিশোধ করে আপনার একাউন্টটি সচল রাখুন।')
-        .replace(/\[Company Name\]/g, settings.company_name || 'MS Digital Store')
-        .replace(/\[Company Phone\]/g, settings.company_phone || '+88 01889560141')
-        .replace(/\[WhatsApp Number\]/g, settings.whatsapp_number || '01889560141');
-
-      const res = await fetchWithAuth('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: emailTo,
-          subject: type === 'invoice' 
-            ? `Invoice ${invNumber} - ${product.name} | ${settings.company_name || 'MS Digital Store'}` 
-            : `⏰ Urgent Renewal Reminder: ${product.name} | ${settings.company_name || 'MS Digital Store'}`,
-          html: html
-        })
-      });
-      const data = await res.json();
-      if (res.ok) alert(`✅ ${type === 'invoice' ? 'Invoice' : 'Renewal Reminder'} email sent successfully to ${emailTo}!`);
-      else alert(`❌ Failed to send email: ${data.error}`);
-    } catch (err: any) {
-      alert(`Error: ${err.message}`);
-    }
+    setWhatsAppProduct(product);
   };
 
   const handleDeleteProduct = async (product: any) => {
@@ -811,22 +746,30 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                  <Box className="w-4 h-4 text-blue-500" /> Complete Purchase & Subscription History
               </h3>
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                 <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs">
-                    <Filter className="w-3 h-3 text-gray-400" />
-                    <select value={filterProductStatus} onChange={(e) => setFilterProductStatus(e.target.value)} className="bg-transparent border-none focus:outline-none text-gray-700 dark:text-gray-300 font-semibold cursor-pointer">
-                       <option value="All">All Types</option>
-                       <option value="Subscription">Subscriptions</option>
-                       <option value="none">One-time Orders</option>
-                    </select>
-                 </div>
-                 <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs">
-                    <Filter className="w-3 h-3 text-gray-400" />
-                    <select value={filterPayment} onChange={(e) => setFilterPayment(e.target.value)} className="bg-transparent border-none focus:outline-none text-gray-700 dark:text-gray-300 font-semibold cursor-pointer">
-                       <option value="All">All Payments</option>
-                       <option value="Paid">Paid</option>
-                       <option value="Unpaid">Unpaid</option>
-                    </select>
-                 </div>
+                  <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs shadow-xs">
+                     <Filter className="w-3 h-3 text-blue-500 shrink-0" />
+                     <select 
+                        value={filterProductStatus} 
+                        onChange={(e) => setFilterProductStatus(e.target.value)} 
+                        className="bg-transparent border-none focus:outline-none text-gray-900 dark:text-gray-100 font-bold cursor-pointer pr-1"
+                     >
+                        <option value="All" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">All Types</option>
+                        <option value="Subscription" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">Subscriptions</option>
+                        <option value="none" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">One-time Orders</option>
+                     </select>
+                  </div>
+                  <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs shadow-xs">
+                     <Filter className="w-3 h-3 text-blue-500 shrink-0" />
+                     <select 
+                        value={filterPayment} 
+                        onChange={(e) => setFilterPayment(e.target.value)} 
+                        className="bg-transparent border-none focus:outline-none text-gray-900 dark:text-gray-100 font-bold cursor-pointer pr-1"
+                     >
+                        <option value="All" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">All Payments</option>
+                        <option value="Paid" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">Paid</option>
+                        <option value="Unpaid" className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100">Unpaid</option>
+                     </select>
+                  </div>
               </div>
             </div>
             
@@ -849,19 +792,63 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 <tbody className="divide-y divide-gray-100 dark:divide-slate-800 font-medium text-gray-700 dark:text-gray-200">
                   {filteredProducts.map(p => {
                     const productObj = products.find(prod => prod.name === p.name);
+                    const isDueSoon = p.status === 'DUE SOON' || p.status === 'DUE';
+                    const isExpired = p.status === 'EXPIRED';
+
                     return (
-                    <tr key={p.id} className="hover:bg-gray-50/60 dark:hover:bg-slate-800/50 transition-colors">
+                    <tr 
+                      key={p.id} 
+                      className={`transition-all ${
+                        isDueSoon
+                          ? 'due-soon-row hover:bg-amber-500/15'
+                          : isExpired
+                          ? 'expired-row hover:bg-rose-500/15'
+                          : 'hover:bg-gray-50/60 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
                       <td className="py-4 px-4 font-bold text-gray-900 dark:text-white">
                         <div className="flex items-center gap-3">
-                          {productObj?.image_url ? (
-                             <img src={productObj.image_url} alt="" className="w-8 h-8 rounded-lg object-cover bg-white border border-gray-200 dark:border-slate-700 p-0.5 shadow-sm shrink-0" />
-                          ) : (
-                             <div className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-slate-800 flex items-center justify-center border border-gray-200 dark:border-slate-700 shrink-0">
-                               <Package className="w-4 h-4 text-gray-400" />
-                             </div>
-                          )}
+                          <div className="relative shrink-0">
+                            {productObj?.image_url ? (
+                               <img 
+                                 src={productObj.image_url} 
+                                 alt="" 
+                                 className={`w-8 h-8 rounded-lg object-cover bg-white border p-0.5 shadow-xs ${
+                                   isDueSoon
+                                     ? 'border-amber-400 dark:border-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
+                                     : isExpired
+                                     ? 'border-rose-400 dark:border-rose-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]'
+                                     : 'border-gray-200 dark:border-slate-700'
+                                 }`} 
+                               />
+                            ) : (
+                               <div className={`w-8 h-8 rounded-lg flex items-center justify-center border shrink-0 ${
+                                 isDueSoon
+                                   ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
+                                   : isExpired
+                                   ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-400 text-rose-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]'
+                                   : 'bg-gray-100 dark:bg-slate-800 border-gray-200 dark:border-slate-700 text-gray-400'
+                               }`}>
+                                 <Package className="w-4 h-4" />
+                               </div>
+                            )}
+                            {isDueSoon && (
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+                            )}
+                            {isExpired && (
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                            )}
+                          </div>
                           <div>
-                            <span className="block text-sm">{p.name}</span>
+                            <span className={`block text-sm ${
+                              isDueSoon 
+                                ? 'text-amber-700 dark:text-amber-300' 
+                                : isExpired 
+                                ? 'text-rose-700 dark:text-rose-300' 
+                                : ''
+                            }`}>
+                              {p.name}
+                            </span>
                             <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                               {p.assignedEmail && (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-1.5 py-0.5 rounded font-mono font-medium">
@@ -881,7 +868,15 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                          <span className="bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-gray-300 px-2 py-0.5 rounded font-bold uppercase text-[10px]">{p.productStatus}</span>
                       </td>
                       <td className="py-4 px-4 font-mono text-gray-500">{formatDate(p.purchaseDate)}</td>
-                      <td className="py-4 px-4 font-mono text-gray-500">{formatDate(p.expireDate)}</td>
+                      <td className={`py-4 px-4 font-mono font-bold ${
+                        isDueSoon 
+                          ? 'text-amber-600 dark:text-amber-400' 
+                          : isExpired 
+                          ? 'text-rose-600 dark:text-rose-400' 
+                          : 'text-gray-500'
+                      }`}>
+                        {formatDate(p.expireDate)}
+                      </td>
                       <td className="py-4 px-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">{currency}{Number(p.paidAmount).toLocaleString()}</td>
                       <td className="py-4 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">{currency}{Number(p.dueAmount).toLocaleString()}</td>
                       <td className="py-4 px-4 text-center">
@@ -894,13 +889,25 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                         </span>
                       </td>
                       <td className="py-4 px-4 text-center">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider border ${
-                          ['ACTIVE', 'Lifetime', 'COMPLETED'].includes(p.status)
-                            ? 'bg-blue-50 text-blue-600 border-blue-200 dark:bg-blue-950/60 dark:text-blue-400 dark:border-blue-800'
-                            : 'bg-amber-50 text-amber-600 border-amber-200 dark:bg-amber-950/60 dark:text-amber-400 dark:border-amber-800'
-                        }`}>
-                          {p.status}
-                        </span>
+                        {isDueSoon ? (
+                          <span className="pro-beam-badge-amber">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping shrink-0" />
+                            <span>DUE SOON</span>
+                          </span>
+                        ) : isExpired ? (
+                          <span className="pro-beam-badge-rose">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping shrink-0" />
+                            <span>EXPIRED</span>
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider border ${
+                            ['ACTIVE', 'Lifetime', 'COMPLETED'].includes(p.status)
+                              ? 'bg-blue-50 text-blue-600 border-blue-200 dark:bg-blue-950/60 dark:text-blue-400 dark:border-blue-800'
+                              : 'bg-gray-100 text-gray-600 border-gray-300 dark:bg-slate-800 dark:text-gray-400 dark:border-slate-700'
+                          }`}>
+                            {p.status}
+                          </span>
+                        )}
                       </td>
                       <td className="py-4 px-4 text-right">
                         <button onClick={() => window.open(`/invoice/${p.id}`, '_blank')} className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1">
@@ -921,21 +928,21 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                             <span className="hidden md:inline">WhatsApp</span>
                           </button>
 
-                          {/* 2. Primary Email Send Button */}
+                          {/* 2. Send Email Action Button (Opens Template Picker Modal) */}
                           <button 
-                            onClick={() => handleSendEmail('invoice', p)}
-                            title={`Send Invoice Email (Default: ${primaryEmail || 'None'})`}
-                            className="px-2.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1"
+                            onClick={() => setEmailingProduct(p)}
+                            title={`Send Email (Choose Template) - Default: ${primaryEmail || 'None'}`}
+                            className="px-2.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg text-xs font-bold transition-all active:scale-95 inline-flex items-center gap-1 shadow-xs"
                           >
                              <Mail className="w-3.5 h-3.5" />
                              <span className="hidden lg:inline">Email</span>
                           </button>
 
-                          {/* 3. Renewal Reminder Button (for subscriptions) */}
+                          {/* 3. Quick Renewal Reminder / Email Modal (for subscriptions) */}
                           {p.type === 'subscription' && (
                             <button 
-                              onClick={() => handleSendEmail('reminder', p)}
-                              title={`Send Expiry Reminder Email (Default: ${primaryEmail || 'None'})`}
+                              onClick={() => setEmailingProduct(p)}
+                              title={`Send Email Reminder (Default: ${primaryEmail || 'None'})`}
                               className="px-2 py-1.5 bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-900/50 rounded-lg text-xs font-bold transition-colors inline-flex items-center"
                             >
                                <Send className="w-3 h-3" />
@@ -1000,6 +1007,26 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
           if (onRefresh) onRefresh();
         }}
       />
+
+      {/* Send Email Template Picker Modal */}
+      <SendEmailModal
+        isOpen={!!emailingProduct}
+        onClose={() => setEmailingProduct(null)}
+        customer={customer}
+        product={emailingProduct}
+        currency={currency}
+      />
+
+      {/* Send WhatsApp Modal */}
+      {whatsAppProduct && (
+        <SendWhatsAppModal
+          isOpen={!!whatsAppProduct}
+          onClose={() => setWhatsAppProduct(null)}
+          customer={customer}
+          product={whatsAppProduct}
+          currency={currency}
+        />
+      )}
     </div>
   );
 };

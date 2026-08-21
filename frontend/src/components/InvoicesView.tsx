@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Eye, X, Link2, CheckCircle2, Clock, Plus, Trash2, Copy, ExternalLink } from 'lucide-react';
+import { FileText, Eye, X, Link2, CheckCircle2, Clock, Plus, Trash2, Copy, ExternalLink, MessageSquare } from 'lucide-react';
 import { InvoiceItem, Customer, CurrencySymbol } from '../types';
 import { fetchWithAuth } from '../utils/api';
+import { SendWhatsAppModal } from './SendWhatsAppModal';
 
 interface InvoicesViewProps {
   customers: Customer[];
@@ -18,6 +19,38 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PAID' | 'UNPAID' | 'PARTIAL'>('ALL');
   const [detailModal, setDetailModal] = useState<{isOpen: boolean, data: InvoiceItem | null}>({isOpen: false, data: null});
+  const [whatsAppInvoice, setWhatsAppInvoice] = useState<{ customer: any; product: any } | null>(null);
+
+  const handleWhatsAppInvoice = (inv: InvoiceItem) => {
+    const cust = customers.find(c => c.id === inv.customerId) || {
+      id: inv.customerId,
+      name: inv.customerName || 'Customer',
+      phones: [],
+      emails: [],
+    };
+
+    const total = inv.total || inv.subtotal || 0;
+    const isPaid = inv.status === 'PAID';
+    const isPartial = inv.status === 'PARTIAL';
+    const paidAmount = isPaid ? total : (isPartial ? Math.round(total * 0.5) : 0);
+    const dueAmount = isPaid ? 0 : (total - paidAmount);
+    const firstItem = inv.items?.[0] || { name: 'Digital Subscription / Software', price: total };
+
+    setWhatsAppInvoice({
+      customer: cust,
+      product: {
+        id: inv.invoiceNumber || inv.id,
+        name: firstItem.name,
+        amount: total,
+        paidAmount: paidAmount,
+        dueAmount: dueAmount,
+        share_token: inv.shareToken,
+        purchaseDate: inv.createdAt ? new Date(inv.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        expireDate: inv.dueDate ? new Date(inv.dueDate).toISOString().split('T')[0] : 'N/A',
+        status: inv.status,
+      }
+    });
+  };
 
   // Create form state
   const [formCustomerId, setFormCustomerId] = useState('');
@@ -230,6 +263,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         title="Open shareable link"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); handleWhatsAppInvoice(inv); }}
+                        className="p-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                        title="Send Invoice via WhatsApp"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={(e) => { e.stopPropagation(); handleCopyLink(inv.shareToken, inv.id); }}
@@ -597,6 +637,17 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Send WhatsApp Modal */}
+      {whatsAppInvoice && (
+        <SendWhatsAppModal
+          isOpen={!!whatsAppInvoice}
+          onClose={() => setWhatsAppInvoice(null)}
+          customer={whatsAppInvoice.customer}
+          product={whatsAppInvoice.product}
+          currency={currency}
+        />
       )}
     </div>
   );

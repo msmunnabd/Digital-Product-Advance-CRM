@@ -170,6 +170,13 @@ export const MasterProductEditModal: React.FC<MasterProductEditModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Price Tampering Protection Check
+    if (Number(formData.amount) < Number(formData.paidAmount)) {
+      alert(`⚠️ Price Tampering Alert:\nTotal price (৳${formData.amount}) cannot be set lower than the recorded payment (৳${formData.paidAmount}). Please adjust the paid amount first.`);
+      return;
+    }
+
     setIsSaving(true);
     
     try {
@@ -513,6 +520,17 @@ export const MasterProductEditModal: React.FC<MasterProductEditModalProps> = ({
                   />
                 </div>
               </div>
+
+              {Number(formData.paidAmount) > 0 && (
+                <div className="col-span-2 p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 flex items-center justify-between text-xs text-blue-700 dark:text-blue-300">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    🛡️ Recorded Payment: <strong className="font-bold">৳{formData.paidAmount}</strong>
+                  </span>
+                  <span className="font-medium">
+                    Remaining Due: <strong className={Number(formData.dueAmount) > 0 ? "text-rose-600 dark:text-rose-400 font-bold" : "text-emerald-600 dark:text-emerald-400 font-bold"}>৳{formData.dueAmount}</strong>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 

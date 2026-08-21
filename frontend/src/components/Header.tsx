@@ -11,6 +11,9 @@ import {
   HelpCircle,
   ChevronRight,
   UserCheck,
+  LogOut,
+  User,
+  Settings,
 } from 'lucide-react';
 import { NavSection, CurrencySymbol } from '../types';
 
@@ -30,6 +33,8 @@ interface HeaderProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   selectedCustomerName?: string;
+  onLogout?: () => void;
+  adminUsername?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -48,8 +53,11 @@ export const Header: React.FC<HeaderProps> = ({
   searchQuery = '',
   onSearchChange,
   selectedCustomerName,
+  onLogout,
+  adminUsername,
 }) => {
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
@@ -68,6 +76,24 @@ export const Header: React.FC<HeaderProps> = ({
             <h2 className="text-xl font-bold text-gray-900 dark:text-white">Dashboard</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 hidden sm:block">
               Welcome back, Md. Munna Islam 👋
+            </p>
+          </div>
+        );
+      case 'admin-profile':
+        return (
+          <div>
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white">Admin Profile & Security</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 hidden sm:block">
+              Manage credentials, update details & change password
+            </p>
+          </div>
+        );
+      case 'invoice-settings':
+        return (
+          <div>
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white">Invoice Settings</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 hidden sm:block">
+              Configure invoice templates, branding & tax information
             </p>
           </div>
         );
@@ -226,17 +252,75 @@ export const Header: React.FC<HeaderProps> = ({
             <HelpCircle className="w-4 h-4" />
           </button>
 
-          {/* Profile Avatar */}
-          <button
-            onClick={() => onNavigate('customer-profile')}
-            className="ml-1 focus:outline-none ring-2 ring-transparent hover:ring-blue-500 rounded-full transition-all"
-          >
-            <img
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuCc0YJXkE4AZUylcDpRgT6JBMRoMHX-RYCR7k_98_ecgVfTRn165g2XEAfuByV-nqPr3M6u3YdmVv9qZ9H6r6_yFW57njz-pvDHNM2MbBfNg5B-_PYooaDwGbcFaA4aGG3xb_egsjxXO3Vx0Dn4Jp9vXUTCeftE1Iw6sa63082GZ1Cmu35sn3_7ZCghTEMvq8LWeHG450EEhyNNyoRFXwg0_uwQllQAv6CW4RU3TNmZLSPqrGsWPjyS"
-              alt="User Avatar"
-              className="w-8 h-8 rounded-full border border-gray-200 dark:border-slate-700 object-cover shadow-2xs"
-            />
-          </button>
+          {/* Profile Dropdown with Logout */}
+          <div className="relative ml-1">
+            <button
+              onClick={() => setShowProfileMenu(!showProfileMenu)}
+              className="focus:outline-none ring-2 ring-transparent hover:ring-blue-500 rounded-full transition-all flex items-center gap-1.5 p-0.5 cursor-pointer"
+              title="Account Options"
+            >
+              <img
+                src="https://lh3.googleusercontent.com/aida-public/AB6AXuCc0YJXkE4AZUylcDpRgT6JBMRoMHX-RYCR7k_98_ecgVfTRn165g2XEAfuByV-nqPr3M6u3YdmVv9qZ9H6r6_yFW57njz-pvDHNM2MbBfNg5B-_PYooaDwGbcFaA4aGG3xb_egsjxXO3Vx0Dn4Jp9vXUTCeftE1Iw6sa63082GZ1Cmu35sn3_7ZCghTEMvq8LWeHG450EEhyNNyoRFXwg0_uwQllQAv6CW4RU3TNmZLSPqrGsWPjyS"
+                alt="User Avatar"
+                className="w-8 h-8 rounded-full border border-gray-200 dark:border-slate-700 object-cover shadow-2xs"
+              />
+            </button>
+
+            {showProfileMenu && (
+              <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-slate-700 py-2 z-40 animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-4 py-2.5 border-b border-gray-100 dark:border-slate-700">
+                  <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                    {adminUsername || 'Munna Islam'}
+                  </p>
+                  <p className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold mt-0.5">
+                    SuperAdmin
+                  </p>
+                  <p className="text-[10px] text-gray-400 truncate mt-0.5">
+                    munnaislam22022@gmail.com
+                  </p>
+                </div>
+
+                <div className="py-1">
+                  <button
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      onNavigate('admin-profile');
+                    }}
+                    className="w-full text-left px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-500 flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <User className="w-4 h-4 text-blue-400" />
+                    <span>Admin Profile & Password</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      onNavigate('settings');
+                    }}
+                    className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-slate-700/60 flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-gray-400" />
+                    <span>Company & System Settings</span>
+                  </button>
+                </div>
+
+                {onLogout && (
+                  <div className="pt-1 border-t border-gray-100 dark:border-slate-700">
+                    <button
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        onLogout();
+                      }}
+                      className="w-full text-left px-4 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4 text-rose-500" />
+                      <span>Sign Out / Log Out</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

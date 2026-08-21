@@ -1,10 +1,18 @@
-require('dotenv').config({ path: require('path').resolve(__dirname, '.env') });
+const path = require('path');
+try {
+  const dotenv = require('dotenv');
+  dotenv.config({ path: path.resolve(__dirname, '.env') });
+  dotenv.config({ path: path.resolve(__dirname, '../.env') });
+  dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+  dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
+} catch (err) {
+  console.log('dotenv not found or not needed, relying on system environment variables.');
+}
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
 const crypto = require('crypto');
 const fs = require('fs/promises');
-const path = require('path');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
@@ -20,13 +28,21 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 const authenticateToken = require('./middlewares/auth');
 const publicRoutes = [
   '/api/login',
+  '/api/forgot-password',
+  '/api/reset-password',
+  '/api/system/restart',
   '/api/verify-token',
   '/api/upload',
   '/api/invoice-data',
-  '/api/invoices/share'
+  '/api/invoices/share',
+  '/api/facebook/webhook'
 ];
 
 app.use('/api', (req, res, next) => {
+  // Allow GET /company-settings as public for favicon and login branding
+  if (req.method === 'GET' && req.path === '/company-settings') {
+    return next();
+  }
   // Check if route starts with any public route
   const isPublic = publicRoutes.some(route => req.path.startsWith(route.replace('/api', '')));
   if (isPublic) {
@@ -76,6 +92,14 @@ app.post('/api/upload', (req, res) => {
     res.json({ url: fileUrl });
   });
 });
+
+const whatsappRoutes = require('./routes/whatsappRoutes');
+const whatsappService = require('./services/whatsappService');
+app.use('/api/whatsapp', whatsappRoutes);
+
+const facebookRoutes = require('./routes/facebookRoutes');
+const facebookService = require('./services/facebookService');
+app.use('/api/facebook', facebookRoutes);
 
 const { pool, getConn, dbConfig } = require('./config/db');
 
@@ -140,6 +164,33 @@ app.put('/api/company-settings', async (req, res) => {
     const [cols] = await conn.execute('DESCRIBE company_settings');
     const validCols = new Set(cols.map(c => c.Field));
     
+    // Auto-migrate WhatsApp template, toggle columns, and Gemini chatbot settings if missing
+    const requiredSettingsCols = [
+      { name: 'whatsapp_invoice_template', type: 'TEXT' },
+      { name: 'whatsapp_reminder_template', type: 'TEXT' },
+      { name: 'whatsapp_due_template', type: 'TEXT' },
+      { name: 'auto_wa_expiring_soon', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'auto_wa_expired', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'auto_wa_due_reminder', type: 'TINYINT(1) DEFAULT 0' },
+      { name: 'wa_reminder_lead_days', type: 'INT DEFAULT 3' },
+      { name: 'chatbot_enabled', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'chatbot_gemini_api_key', type: 'TEXT' },
+      { name: 'chatbot_model', type: 'VARCHAR(64) DEFAULT "gemini-2.0-flash"' },
+      { name: 'chatbot_system_prompt', type: 'TEXT' },
+      { name: 'chatbot_human_takeover_keywords', type: 'TEXT' },
+      { name: 'chatbot_ignore_groups', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'chatbot_pause_minutes_on_human_reply', type: 'INT DEFAULT 60' }
+    ];
+
+    for (const col of requiredSettingsCols) {
+      if (!validCols.has(col.name)) {
+        try {
+          await conn.execute(`ALTER TABLE company_settings ADD COLUMN \`${col.name}\` ${col.type}`);
+          validCols.add(col.name);
+        } catch (e) {}
+      }
+    }
+
     // Filter req.body to only valid columns (except id)
     const updateEntries = Object.entries(req.body).filter(([key]) => validCols.has(key) && key !== 'id');
     
@@ -170,30 +221,308 @@ app.put('/api/company-settings', async (req, res) => {
 });
 
 // ===============================================
-// AUTHENTICATION
+// AUTHENTICATION & RBAC (Role-Based Access Control)
 // ===============================================
 
-app.post('/api/login', async (req, res) => {
-  const { username, password } = req.body;
+async function initAuthTables() {
   try {
     const conn = await getConn();
-    const [rows] = await conn.execute('SELECT * FROM admins WHERE username = ?', [username]);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        email VARCHAR(191) NOT NULL UNIQUE,
+        password VARCHAR(255) NOT NULL,
+        role ENUM('SuperAdmin', 'Admin', 'Manager', 'Staff') DEFAULT 'SuperAdmin',
+        permissions JSON NULL,
+        status ENUM('Active', 'Inactive', 'Suspended') DEFAULT 'Active',
+        reset_code VARCHAR(10) NULL,
+        reset_code_expires DATETIME NULL,
+        last_login DATETIME NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    try {
+      await conn.execute('ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL');
+    } catch (e) {}
+
+    // Ensure munnaislam22022@gmail.com exists with the specified password
+    const [existing] = await conn.execute('SELECT * FROM users WHERE LOWER(email) = ?', ['munnaislam22022@gmail.com']);
+    const hashedPassword = await bcrypt.hash('Mu@2220225223', 10);
+    
+    if (existing.length === 0) {
+      await conn.execute(`
+        INSERT INTO users (name, email, password, role, status)
+        VALUES (?, ?, ?, 'SuperAdmin', 'Active')
+      `, ['Munna Islam', 'munnaislam22022@gmail.com', hashedPassword]);
+      console.log('✅ Master Admin (munnaislam22022@gmail.com) initialized successfully.');
+    } else {
+      await conn.execute(`
+        UPDATE users SET password = ?, name = 'Munna Islam', role = 'SuperAdmin', status = 'Active' 
+        WHERE LOWER(email) = ?
+      `, [hashedPassword, 'munnaislam22022@gmail.com']);
+    }
+    await conn.end();
+  } catch (err) {
+    console.error('⚠️ Auth table initialization warning:', err.message);
+  }
+}
+
+// 1. Login with Email and Password
+app.post('/api/login', async (req, res) => {
+  const { email, username, password } = req.body;
+  const userIdentifier = (email || username || '').trim().toLowerCase();
+
+  if (!userIdentifier || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  try {
+    const conn = await getConn();
+    const [rows] = await conn.execute(
+      'SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(name) = ? LIMIT 1',
+      [userIdentifier, userIdentifier]
+    );
+
+    if (rows.length === 0) {
+      await conn.end();
+      return res.status(401).json({ error: 'Unauthorized email: No registered account found.' });
+    }
+
+    const user = rows[0];
+
+    if (user.status !== 'Active') {
+      await conn.end();
+      return res.status(403).json({ error: 'Account is deactivated or suspended. Contact administrator.' });
+    }
+
+    const validPassword = await bcrypt.compare(password, user.password);
+    if (!validPassword) {
+      await conn.end();
+      return res.status(401).json({ error: 'Invalid password. Please check and try again.' });
+    }
+
+    // Update last_login timestamp
+    await conn.execute('UPDATE users SET last_login = NOW() WHERE id = ?', [user.id]);
     await conn.end();
 
-    if (rows.length === 0) return res.status(401).json({ error: 'Invalid username or password' });
+    const token = jwt.sign(
+      {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        permissions: user.permissions
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
 
-    const admin = rows[0];
-    const validPassword = await bcrypt.compare(password, admin.password);
-    
-    if (!validPassword) return res.status(401).json({ error: 'Invalid username or password' });
-
-    const token = jwt.sign({ id: admin.id, username: admin.username }, process.env.JWT_SECRET, { expiresIn: '24h' });
-    res.json({ token, username: admin.username });
+    res.json({
+      token,
+      username: `${user.name} (${user.role})`,
+      name: user.name,
+      email: user.email,
+      role: user.role
+    });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Login error:', err.message);
+    res.status(500).json({ error: 'Server authentication error: ' + err.message });
   }
 });
 
+// Helper function: Send Password Reset OTP Email from admin@msdigitalstore.com
+async function sendPasswordResetEmail(toEmail, otpCode, userName = 'Admin') {
+  const conn = await getConn();
+  const [settingsRows] = await conn.execute('SELECT company_name, smtp_host, smtp_port, smtp_user, smtp_pass FROM company_settings LIMIT 1');
+  await conn.end();
+
+  const smtp_host = settingsRows[0]?.smtp_host || 'mail.msdigitalstore.com';
+  const smtp_port = Number(settingsRows[0]?.smtp_port) || 465;
+  const smtp_user = settingsRows[0]?.smtp_user || 'admin@msdigitalstore.com';
+  const smtp_pass = settingsRows[0]?.smtp_pass || 'Mu@220225223';
+  const companyName = settingsRows[0]?.company_name || 'MS Digital Store';
+
+  const transporter = nodemailer.createTransport({
+    host: smtp_host,
+    port: smtp_port,
+    secure: smtp_port === 465,
+    auth: {
+      user: smtp_user,
+      pass: smtp_pass,
+    },
+    tls: {
+      rejectUnauthorized: false
+    }
+  });
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Password Reset OTP</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+      <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #0f172a; padding: 30px 15px;">
+        <tr>
+          <td align="center">
+            <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 520px; background-color: #1e293b; border-radius: 16px; border: 1px solid #334155; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">
+              <tr>
+                <td style="padding: 30px 30px 20px 30px; text-align: center; background: linear-gradient(135deg, #1e1b4b 0%, #1e293b 100%); border-bottom: 1px solid #334155;">
+                  <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px;">${companyName}</h1>
+                  <p style="margin: 6px 0 0 0; font-size: 13px; color: #94a3b8; font-weight: 500;">Security & Authentication Service</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding: 30px 30px 20px 30px;">
+                  <h2 style="margin: 0 0 12px 0; font-size: 18px; font-weight: 700; color: #f8fafc;">Password Reset Verification</h2>
+                  <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #cbd5e1;">
+                    Hello <strong style="color: #ffffff;">${userName}</strong>,<br>
+                    We received a request to reset your password. Please use the following 6-digit verification code to complete your password reset:
+                  </p>
+
+                  <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 24px 0;">
+                    <tr>
+                      <td align="center">
+                        <div style="display: inline-block; background-color: #0f172a; border: 2px solid #3b82f6; border-radius: 12px; padding: 16px 36px; text-align: center;">
+                          <span style="font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #60a5fa;">${otpCode}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  </table>
+
+                  <p style="margin: 0 0 16px 0; font-size: 13px; color: #fbbf24; background-color: rgba(251, 191, 36, 0.1); border-left: 3px solid #fbbf24; padding: 10px 14px; border-radius: 4px;">
+                    ⏳ <strong>Important:</strong> This verification code is valid for <strong>15 minutes</strong> only.
+                  </p>
+
+                  <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #94a3b8;">
+                    If you did not request a password reset, please ignore this email. Your current password will remain unchanged.
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding: 20px 30px; background-color: #0f172a; border-top: 1px solid #334155; text-align: center;">
+                  <p style="margin: 0; font-size: 11px; color: #64748b;">
+                    Sent securely from <strong>${smtp_user}</strong> to <strong>${toEmail}</strong><br>
+                    © ${new Date().getFullYear()} ${companyName}. All rights reserved.
+                  </p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+
+  return await transporter.sendMail({
+    from: `"${companyName} Security" <${smtp_user}>`,
+    replyTo: smtp_user,
+    to: toEmail,
+    subject: `🔐 [${companyName}] Password Reset OTP: ${otpCode}`,
+    text: `Your password reset verification code is: ${otpCode}. Valid for 15 minutes. Sent to ${toEmail}.`,
+    html: htmlContent,
+    headers: {
+      'X-Mailer': 'MS-Digital-Security-Mailer',
+      'X-Priority': '1 (Highest)',
+      'Importance': 'high'
+    }
+  });
+}
+
+// 2. Forgot Password (Generate & Send 6-digit OTP Code via Email)
+app.post('/api/forgot-password', async (req, res) => {
+  const { email } = req.body;
+  const userEmail = (email || '').trim().toLowerCase();
+
+  if (!userEmail) {
+    return res.status(400).json({ error: 'Email address is required.' });
+  }
+
+  try {
+    const conn = await getConn();
+    const [rows] = await conn.execute('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1', [userEmail]);
+
+    if (rows.length === 0) {
+      await conn.end();
+      return res.status(404).json({ error: 'No registered admin account found with this email address.' });
+    }
+
+    const user = rows[0];
+    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    await conn.execute(
+      'UPDATE users SET reset_code = ?, reset_code_expires = ? WHERE id = ?',
+      [resetCode, expires, user.id]
+    );
+    await conn.end();
+
+    console.log(`📧 [EMAIL OTP SENT] Sending reset code ${resetCode} to ${userEmail} from admin@msdigitalstore.com`);
+
+    // Send email via SMTP (admin@msdigitalstore.com)
+    await sendPasswordResetEmail(user.email, resetCode, user.name);
+
+    res.json({
+      success: true,
+      message: `Verification OTP has been sent to your email (${user.email}). Please check your inbox (or spam).`
+    });
+  } catch (err) {
+    console.error('Forgot password error:', err.message);
+    res.status(500).json({ error: 'Failed to send reset email: ' + err.message });
+  }
+});
+
+// 3. Reset Password (Verify OTP & Set New Bcrypt Hashed Password)
+app.post('/api/reset-password', async (req, res) => {
+  const { email, code, newPassword } = req.body;
+  const userEmail = (email || '').trim().toLowerCase();
+  const resetCode = (code || '').trim();
+
+  if (!userEmail || !resetCode || !newPassword) {
+    return res.status(400).json({ error: 'Email, verification code, and new password are required.' });
+  }
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  }
+
+  try {
+    const conn = await getConn();
+    const [rows] = await conn.execute(
+      'SELECT * FROM users WHERE LOWER(email) = ? AND reset_code = ? AND reset_code_expires > NOW() LIMIT 1',
+      [userEmail, resetCode]
+    );
+
+    if (rows.length === 0) {
+      await conn.end();
+      return res.status(400).json({ error: 'Invalid or expired reset code. Please request a new code.' });
+    }
+
+    const user = rows[0];
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await conn.execute(
+      'UPDATE users SET password = ?, reset_code = NULL, reset_code_expires = NULL WHERE id = ?',
+      [hashedPassword, user.id]
+    );
+    await conn.end();
+
+    res.json({
+      success: true,
+      message: 'Password reset successfully! You can now sign in with your new password.'
+    });
+  } catch (err) {
+    console.error('Reset password error:', err.message);
+    res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+// 4. Verify Active Session Token
 app.get('/api/verify-token', (req, res) => {
   const token = req.headers['authorization']?.split(' ')[1];
   if (!token) return res.status(401).json({ valid: false });
@@ -203,6 +532,86 @@ app.get('/api/verify-token', (req, res) => {
     res.json({ valid: true, user: verified });
   } catch (err) {
     res.status(401).json({ valid: false });
+  }
+});
+
+// 5. Admin Profile - Get current logged-in profile
+app.get('/api/admin/profile', async (req, res) => {
+  try {
+    const conn = await getConn();
+    const [rows] = await conn.execute(
+      'SELECT id, name, email, role, avatar_url, last_login, created_at FROM users WHERE id = ? LIMIT 1',
+      [req.user.id]
+    );
+    await conn.end();
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+    res.json({ user: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch admin profile: ' + err.message });
+  }
+});
+
+// 6. Admin Profile - Update display name & avatar
+app.put('/api/admin/profile', async (req, res) => {
+  const { name, email, avatar_url } = req.body;
+  try {
+    const conn = await getConn();
+    await conn.execute(
+      'UPDATE users SET name = COALESCE(?, name), email = COALESCE(?, email), avatar_url = COALESCE(?, avatar_url) WHERE id = ?',
+      [name ? name.trim() : null, email ? email.trim().toLowerCase() : null, avatar_url || null, req.user.id]
+    );
+    const [rows] = await conn.execute(
+      'SELECT id, name, email, role, avatar_url, last_login, created_at FROM users WHERE id = ? LIMIT 1',
+      [req.user.id]
+    );
+    await conn.end();
+    res.json({ success: true, message: 'Profile updated successfully!', user: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update profile: ' + err.message });
+  }
+});
+
+// 7. Admin Profile - Change Password
+app.put('/api/admin/change-password', async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Both current password and new password are required.' });
+  }
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+  }
+
+  try {
+    const conn = await getConn();
+    const [rows] = await conn.execute('SELECT * FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+    
+    if (rows.length === 0) {
+      await conn.end();
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    const user = rows[0];
+    const match = await bcrypt.compare(currentPassword, user.password);
+    if (!match) {
+      await conn.end();
+      return res.status(400).json({ error: 'Current password is incorrect! Please verify and try again.' });
+    }
+
+    const hashedNew = await bcrypt.hash(newPassword, 10);
+    await conn.execute('UPDATE users SET password = ? WHERE id = ?', [hashedNew, user.id]);
+    await conn.end();
+
+    res.json({
+      success: true,
+      message: 'Password changed successfully! Keep your new password secure.'
+    });
+  } catch (err) {
+    console.error('Change password error:', err.message);
+    res.status(500).json({ error: 'Failed to update password: ' + err.message });
   }
 });
 
@@ -540,18 +949,52 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-// PUT update order
+// PUT update order (With Price Tampering Protection & Auto-Balance Recalculation)
 app.put('/api/orders/:id', async (req, res) => {
   const { productName, amount, paidAmount, dueAmount, paymentStatus, deliveryStatus, date, supplierId, supplierName } = req.body;
   const { id } = req.params;
   const formatDate = (d) => d ? new Date(d).toISOString().split('T')[0] : null;
+
+  const totalAmount = Number(amount || 0);
+  let finalPaid = Number(paidAmount || 0);
+  
+  // Protection: Product price cannot be less than already paid amount
+  if (totalAmount < finalPaid) {
+    return res.status(400).json({ 
+      error: `Price Tampering Alert: Product price (৳${totalAmount}) cannot be less than recorded payment (৳${finalPaid}). Please adjust payments first.` 
+    });
+  }
+
+  const finalDue = Math.max(0, totalAmount - finalPaid);
+  const computedPaymentStatus = finalDue === 0 && totalAmount > 0 ? 'Paid' : (finalPaid > 0 ? 'Partial' : (paymentStatus || 'Unpaid'));
+
   try {
     const conn = await getConn();
+    const [existingRows] = await conn.execute('SELECT customer_id FROM orders WHERE id=?', [id]);
+    
     await conn.execute(
       'UPDATE orders SET service_name=?, amount=?, paid_amount=?, due_amount=?, payment_status=?, delivery_status=?, date=?, supplier_id=?, supplier_name=? WHERE id=?',
-      [productName, amount, paidAmount || 0, dueAmount || 0, paymentStatus || 'Unpaid', deliveryStatus || 'Pending', formatDate(date), supplierId || null, supplierName || null, id]
+      [productName, totalAmount, finalPaid, finalDue, computedPaymentStatus, deliveryStatus || 'Pending', formatDate(date), supplierId || null, supplierName || null, id]
     );
-    res.json({ message: 'Order updated successfully' });
+
+    // Auto-sync customer due_amount and total_spent
+    if (existingRows.length > 0) {
+      const customerId = existingRows[0].customer_id;
+      const [subRows] = await conn.execute(
+        'SELECT COALESCE(SUM(due_amount), 0) as sub_due, COALESCE(SUM(paid_amount), 0) as sub_paid FROM subscriptions WHERE customer_id = ? AND status != "CANCELLED"',
+        [customerId]
+      );
+      const [ordRows] = await conn.execute(
+        'SELECT COALESCE(SUM(due_amount), 0) as ord_due, COALESCE(SUM(paid_amount), 0) as ord_paid FROM orders WHERE customer_id = ?',
+        [customerId]
+      );
+      const newTotalDue = Number(subRows[0].sub_due || 0) + Number(ordRows[0].ord_due || 0);
+      const newTotalSpent = Number(subRows[0].sub_paid || 0) + Number(ordRows[0].ord_paid || 0);
+      await conn.execute('UPDATE customers SET due_amount = ?, total_spent = ? WHERE id = ?', [newTotalDue, newTotalSpent, customerId]);
+    }
+
+    await conn.end();
+    res.json({ message: 'Order updated and customer balances synced successfully' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -666,11 +1109,25 @@ app.post('/api/subscriptions', async (req, res) => {
   }
 });
 
-// PUT update subscription
+// PUT update subscription (With Price Tampering Protection & Auto-Balance Recalculation)
 app.put('/api/subscriptions/:id', async (req, res) => {
   const { service, plan, activationDate, renewalDate, amount, paidAmount, dueAmount, status, serviceAccountId, assignedEmail, supplierId, supplierName } = req.body;
   const { id } = req.params;
   const formatDate = (d) => d ? new Date(d).toISOString().split('T')[0] : null;
+
+  const totalAmount = Number(amount || 0);
+  let finalPaid = Number(paidAmount || 0);
+
+  // Protection: Product price cannot be less than already paid amount
+  if (totalAmount < finalPaid) {
+    return res.status(400).json({ 
+      error: `Price Tampering Alert: Subscription price (৳${totalAmount}) cannot be less than recorded payment (৳${finalPaid}). Please adjust payments first.` 
+    });
+  }
+
+  const finalDue = Math.max(0, totalAmount - finalPaid);
+  const computedStatus = (finalDue === 0 && totalAmount > 0 && status !== 'EXPIRED' && status !== 'CANCELLED') ? 'ACTIVE' : (status || 'ACTIVE');
+
   try {
     const conn = await getConn();
     
@@ -684,14 +1141,14 @@ app.put('/api/subscriptions/:id', async (req, res) => {
         [service, assignedEmail, id]
       );
       if (existing.length > 0) {
-        return await conn.rollback();
-      res.status(400).json({ error: 'A subscription for this product is already active on this email.' });
+        await conn.end();
+        return res.status(400).json({ error: 'A subscription for this product is already active on this email.' });
       }
     }
 
     await conn.execute(
       'UPDATE subscriptions SET service_name=?, plan=?, activation_date=?, renewal_date=?, amount=?, paid_amount=?, due_amount=?, status=?, service_account_id=?, assigned_email=?, supplier_id=?, supplier_name=? WHERE id=?',
-      [service, plan || '', formatDate(activationDate), formatDate(renewalDate), amount, paidAmount || 0, dueAmount || 0, status || 'ACTIVE', serviceAccountId || null, assignedEmail || null, supplierId || null, supplierName || null, id]
+      [service, plan || '', formatDate(activationDate), formatDate(renewalDate), totalAmount, finalPaid, finalDue, computedStatus, serviceAccountId || null, assignedEmail || null, supplierId || null, supplierName || null, id]
     );
 
     if (subRows.length > 0) {
@@ -719,9 +1176,23 @@ app.put('/api/subscriptions/:id', async (req, res) => {
           [renewalDate, customerId]
         );
       }
+
+      // Auto-sync customer due_amount and total_spent
+      const [subSums] = await conn.execute(
+        'SELECT COALESCE(SUM(due_amount), 0) as sub_due, COALESCE(SUM(paid_amount), 0) as sub_paid FROM subscriptions WHERE customer_id = ? AND status != "CANCELLED"',
+        [customerId]
+      );
+      const [ordSums] = await conn.execute(
+        'SELECT COALESCE(SUM(due_amount), 0) as ord_due, COALESCE(SUM(paid_amount), 0) as ord_paid FROM orders WHERE customer_id = ?',
+        [customerId]
+      );
+      const newTotalDue = Number(subSums[0].sub_due || 0) + Number(ordSums[0].ord_due || 0);
+      const newTotalSpent = Number(subSums[0].sub_paid || 0) + Number(ordSums[0].ord_paid || 0);
+      await conn.execute('UPDATE customers SET due_amount = ?, total_spent = ? WHERE id = ?', [newTotalDue, newTotalSpent, customerId]);
     }
     
-    res.json({ message: 'Subscription updated successfully' });
+    await conn.end();
+    res.json({ message: 'Subscription updated and customer balances synced successfully' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1405,9 +1876,30 @@ app.get('/api/dashboard/stats', async (req, res) => {
 // PRODUCTS CATALOG
 // ===============================================
 
+// Auto-migrate products table columns if missing
+const ensureProductColumns = async (conn) => {
+  try {
+    const [cols] = await conn.execute('DESCRIBE products');
+    const validCols = new Set(cols.map(c => c.Field));
+    const newProductCols = [
+      { name: 'highlights', type: 'TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci' },
+      { name: 'keywords', type: 'TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci' },
+      { name: 'is_active_for_bot', type: 'TINYINT(1) DEFAULT 1' }
+    ];
+    for (const col of newProductCols) {
+      if (!validCols.has(col.name)) {
+        try {
+          await conn.execute(`ALTER TABLE products ADD COLUMN \`${col.name}\` ${col.type}`);
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+};
+
 app.get('/api/products', async (req, res) => {
   try {
     const conn = await getConn();
+    await ensureProductColumns(conn);
     const [rows] = await conn.execute('SELECT * FROM products ORDER BY name ASC');
     await updateSnapshot('products', rows);
     res.json(rows);
@@ -1420,37 +1912,64 @@ app.get('/api/products', async (req, res) => {
 });
 
 app.post('/api/products', async (req, res) => {
-  const { id, name, type, image_url, product_link } = req.body;
+  const { id, name, type, image_url, product_link, highlights, keywords, is_active_for_bot } = req.body;
+  const botActive = is_active_for_bot === false || is_active_for_bot === 0 ? 0 : 1;
+  const newProd = {
+    id,
+    name,
+    type,
+    image_url: image_url || null,
+    product_link: product_link || null,
+    highlights: highlights || null,
+    keywords: keywords || null,
+    is_active_for_bot: botActive
+  };
+
   try {
     const conn = await getConn();
-    await conn.execute('INSERT INTO products (id, name, type, image_url, product_link) VALUES (?, ?, ?, ?, ?)', [id, name, type, image_url || null, product_link || null]);
+    await ensureProductColumns(conn);
+    await conn.execute(
+      'INSERT INTO products (id, name, type, image_url, product_link, highlights, keywords, is_active_for_bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, name, type, image_url || null, product_link || null, highlights || null, keywords || null, botActive]
+    );
     await conn.end();
     
     const snap = await getSnapshot();
-    const newProd = { id, name, type, image_url: image_url || null, product_link: product_link || null };
     snap.products = [newProd, ...(snap.products || []).filter(p => p.id !== id)];
     await updateSnapshot('products', snap.products);
 
-    res.json({ message: 'Product added successfully' });
+    res.json({ message: 'Product added successfully', product: newProd });
   } catch (err) {
     console.error('MySQL POST products error, updating snapshot:', err.message);
     const snap = await getSnapshot();
-    const newProd = { id, name, type, image_url: image_url || null, product_link: product_link || null };
     snap.products = [newProd, ...(snap.products || []).filter(p => p.id !== id)];
     await updateSnapshot('products', snap.products);
-    res.json({ message: 'Product saved locally' });
+    res.json({ message: 'Product saved locally', product: newProd });
   }
 });
 
 app.put('/api/products/:id', async (req, res) => {
-  const { name, type, image_url, product_link } = req.body;
+  const { name, type, image_url, product_link, highlights, keywords, is_active_for_bot } = req.body;
+  const botActive = is_active_for_bot === false || is_active_for_bot === 0 ? 0 : 1;
   try {
     const conn = await getConn();
-    await conn.execute('UPDATE products SET name = ?, type = ?, image_url = ?, product_link = ? WHERE id = ?', [name, type, image_url || null, product_link || null, req.params.id]);
+    await ensureProductColumns(conn);
+    await conn.execute(
+      'UPDATE products SET name = ?, type = ?, image_url = ?, product_link = ?, highlights = ?, keywords = ?, is_active_for_bot = ? WHERE id = ?',
+      [name, type, image_url || null, product_link || null, highlights || null, keywords || null, botActive, req.params.id]
+    );
     await conn.end();
+
+    const snap = await getSnapshot();
+    snap.products = (snap.products || []).map(p => p.id === req.params.id ? { ...p, name, type, image_url, product_link, highlights, keywords, is_active_for_bot: botActive } : p);
+    await updateSnapshot('products', snap.products);
+
     res.json({ message: 'Product updated successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const snap = await getSnapshot();
+    snap.products = (snap.products || []).map(p => p.id === req.params.id ? { ...p, name, type, image_url, product_link, highlights, keywords, is_active_for_bot: botActive } : p);
+    await updateSnapshot('products', snap.products);
+    res.json({ message: 'Product updated locally' });
   }
 });
 
@@ -1459,9 +1978,26 @@ app.delete('/api/products/:id', async (req, res) => {
     const conn = await getConn();
     await conn.execute('DELETE FROM products WHERE id = ?', [req.params.id]);
     await conn.end();
+
+    const snap = await getSnapshot();
+    snap.products = (snap.products || []).filter(p => p.id !== req.params.id);
+    await updateSnapshot('products', snap.products);
+
     res.json({ message: 'Product deleted' });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// AI Chatbot Test Endpoint
+app.post('/api/chatbot/test', async (req, res) => {
+  try {
+    const { message, apiKey, model, systemPrompt } = req.body;
+    const chatbotService = require('./services/chatbotService');
+    const result = await chatbotService.testReply(message, apiKey, model, systemPrompt);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -1569,9 +2105,15 @@ app.get('/api/invoice-data/:id', async (req, res) => {
 const nodemailer = require('nodemailer');
 
 app.post('/api/send-email', async (req, res) => {
-  const { to, subject, html } = req.body;
+  const { to, subject, html, text } = req.body;
   if (!to || !subject || !html) {
     return res.status(400).json({ error: 'Missing to, subject, or html in request body' });
+  }
+
+  // Validate recipient email format
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(to.trim())) {
+    return res.status(400).json({ error: 'Invalid recipient email address format: ' + to });
   }
 
   try {
@@ -1598,13 +2140,27 @@ app.post('/api/send-email', async (req, res) => {
       }
     });
 
+    // Generate clean plain-text fallback by stripping HTML tags
+    const plainText = text || html.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                                  .replace(/<[^>]+>/g, ' ')
+                                  .replace(/\s+/g, ' ')
+                                  .trim();
+
     const info = await transporter.sendMail({
       from: `"${company_name || 'MS Digital Store'}" <${smtp_user}>`,
-      to,
-      subject,
-      html,
+      replyTo: smtp_user,
+      to: to.trim(),
+      subject: subject,
+      text: plainText,
+      html: html,
+      headers: {
+        'X-Mailer': 'MS-Digital-CRM',
+        'X-Priority': '1 (Highest)',
+        'Importance': 'high'
+      }
     });
 
+    console.log(`✅ Email sent successfully to ${to} (Message-ID: ${info.messageId})`);
     res.json({ message: 'Email sent successfully', messageId: info.messageId });
   } catch (error) {
     console.error('Email send error:', error);
@@ -1612,35 +2168,19 @@ app.post('/api/send-email', async (req, res) => {
   }
 });
 
-// ===============================================
-// FRONTEND STATIC SERVING (UNIFIED PORT 3000)
-// ===============================================
-const frontendDist = path.join(__dirname, '../frontend/dist');
-app.use(express.static(frontendDist));
 
-// SPA Client-Side Routing Fallback (for any non-API and non-uploads route)
-app.use((req, res, next) => {
-  if (req.method !== 'GET') {
-    return next();
+
+// System Hot-Restart Endpoint (triggers Passenger process respawn)
+app.post('/api/system/restart', (req, res) => {
+  const secret = req.headers['x-deploy-secret'] || req.query.secret;
+  if (secret !== 'crm_auto_restart_secret_2026') {
+    return res.status(403).json({ error: 'Unauthorized restart request' });
   }
-  if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
-    return res.status(404).json({ error: 'API endpoint not found' });
-  }
-  const indexPath = path.join(frontendDist, 'index.html');
-  res.sendFile(indexPath, (err) => {
-    if (err) {
-      res.status(200).send(`
-        <!DOCTYPE html>
-        <html>
-          <head><title>MS Digital CRM</title></head>
-          <body style="font-family:system-ui, sans-serif;text-align:center;padding:60px;background:#0f172a;color:#f8fafc;">
-            <h1 style="color:#38bdf8;">🚀 MS Digital CRM Server is Live</h1>
-            <p style="color:#94a3b8;font-size:16px;">Unified Server running on Port ${PORT}.</p>
-          </body>
-        </html>
-      `);
-    }
-  });
+  res.json({ success: true, message: 'Server worker restarting with latest files...' });
+  setTimeout(() => {
+    console.log('🔄 Hot-restart triggered. Exiting worker to respawn...');
+    process.exit(0);
+  }, 300);
 });
 
 // Global Express Error Handler (handles body-parser JSON syntax errors, multer errors, etc.)
@@ -1653,6 +2193,43 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || 'Internal Server Error' });
 });
 
+// Serve Frontend SPA static assets and HTML
+const fsSync = require('fs');
+const possibleDistDirs = [
+  path.resolve(__dirname, '../frontend/dist'),
+  path.resolve(__dirname, 'frontend/dist'),
+  path.resolve(process.cwd(), 'frontend/dist'),
+  path.resolve(process.cwd(), 'dist'),
+  path.resolve(process.cwd())
+];
+
+for (const dir of possibleDistDirs) {
+  if (fsSync.existsSync(dir)) {
+    app.use(express.static(dir, {
+      maxAge: '1h',
+      setHeaders: (res, path) => {
+        if (path.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      }
+    }));
+  }
+}
+
+app.get(/.*/, (req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+    return next();
+  }
+  for (const dir of possibleDistDirs) {
+    const indexPath = path.join(dir, 'index.html');
+    if (fsSync.existsSync(indexPath)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.sendFile(indexPath);
+    }
+  }
+  next();
+});
+
 // Process Level Crash Protections
 process.on('uncaughtException', (err) => {
   console.error('⚠️ Process Uncaught Exception:', err);
@@ -1663,10 +2240,17 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 const PORT = process.env.PORT || 3000;
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ MS Digital CRM Unified Server running on http://localhost:${PORT}`);
-  cronService.start();
+const server = app.listen(PORT, () => {
+  console.log(`✅ MS Digital CRM Unified Server running on port/socket ${PORT}`);
+  initAuthTables();
+  try {
+    cronService.start();
+  } catch (err) {
+    console.warn('Cron init warning:', err.message);
+  }
 });
 
 // Keep process active
 setInterval(() => {}, 1000 * 60 * 60);
+
+module.exports = app;

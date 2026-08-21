@@ -23,12 +23,16 @@ const ProductCatalogView = lazy(() => import('./components/ProductCatalogView').
 const CalendarView = lazy(() => import('./components/CalendarView').then(m => ({ default: m.CalendarView })));
 const BackupView = lazy(() => import('./components/BackupView').then(m => ({ default: m.BackupView })));
 const InventoryView = lazy(() => import('./components/InventoryView').then(m => ({ default: m.InventoryView })));
+const WhatsAppView = lazy(() => import('./components/WhatsAppView').then(m => ({ default: m.WhatsAppView })));
+const AdminProfileView = lazy(() => import('./components/AdminProfileView').then(m => ({ default: m.AdminProfileView })));
 
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { QuickActionModal } from './components/QuickActionModal';
 import { AddPaymentModal } from './components/AddPaymentModal';
 import { PublicInvoiceView } from './components/PublicInvoiceView';
 import LoginView from './components/LoginView';
+import { ClickGlowEffect } from './components/ClickGlowEffect';
+import { GorgeousLoader } from './components/GorgeousLoader';
 
 import {
   Customer,
@@ -44,10 +48,7 @@ import {
 
 // Sleek loading skeleton for lazy-loaded views
 const PageLoader = () => (
-  <div className="min-h-[400px] flex flex-col items-center justify-center gap-3 p-8">
-    <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-    <span className="text-xs font-semibold text-slate-500 font-sans tracking-wide">Loading module...</span>
-  </div>
+  <GorgeousLoader message="Loading module workspace..." subMessage="Please wait a moment..." />
 );
 
 export function App() {
@@ -69,8 +70,42 @@ export function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isQuickActionOpen, setIsQuickActionOpen] = useState<boolean>(false);
   const [isAddPaymentModalOpen, setIsAddPaymentModalOpen] = useState<boolean>(false);
+  const [companySettings, setCompanySettings] = useState<any>(null);
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const fetchCompanySettings = async () => {
+    try {
+      const res = await fetchWithAuth('/api/company-settings').catch(() => null);
+      if (res && res.ok) {
+        const data = await res.json();
+        setCompanySettings(data);
+        if (data.currency) setCurrency(data.currency);
+        
+        // Update document title dynamically
+        const compName = data.company_name || 'MS Digital Store';
+        document.title = `${compName} CRM`;
+
+        // Update favicon dynamically
+        if (data.logo_url) {
+          let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
+          if (!link) {
+            link = document.createElement('link');
+            link.rel = 'icon';
+            document.getElementsByTagName('head')[0].appendChild(link);
+          }
+          link.type = 'image/png';
+          link.href = data.logo_url;
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching company settings:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchCompanySettings();
+  }, []);
 
   // Apply dark mode class to html
   useEffect(() => {
@@ -114,10 +149,21 @@ export function App() {
     localStorage.setItem('adminToken', token);
     setIsAuthenticated(true);
     setAdminUsername(username);
+    fetchAllData();
+    fetchCompanySettings();
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('adminToken');
+    setIsAuthenticated(false);
+    setAdminUsername('');
+    setToastMessage('Signed out successfully.');
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
   const fetchAllData = async () => {
     try {
+      fetchCompanySettings();
       const [custRes, ordRes, subRes, payRes, accRes] = await Promise.all([
         fetchWithAuth('/api/customers').catch(() => null),
         fetchWithAuth('/api/orders').catch(() => null),
@@ -130,13 +176,16 @@ export function App() {
         const custData = await custRes.json();
         if (Array.isArray(custData) && custData.length > 0) {
           setCustomers(custData);
-          if (!selectedCustomer) setSelectedCustomer(custData[0]);
+          setSelectedCustomer(prev => {
+            if (!prev) return custData[0];
+            const match = custData.find((c: any) => c.id === prev.id);
+            return match || custData[0];
+          });
         } else {
           setCustomers(MOCK_CUSTOMERS);
           setSelectedCustomer(MOCK_CUSTOMERS[0]);
         }
       } else {
-        // Fallback to rich mock data for live demo preview
         setCustomers(MOCK_CUSTOMERS);
         setSelectedCustomer(MOCK_CUSTOMERS[0]);
       }
@@ -170,7 +219,7 @@ export function App() {
       }
       
     } catch (err) {
-      console.warn('Backend unavailable, initialized Live Demo mock dataset');
+      console.warn('Error fetching live data, using demo dataset:', err);
       setCustomers(MOCK_CUSTOMERS);
       setSelectedCustomer(MOCK_CUSTOMERS[0]);
       setOrders(MOCK_ORDERS);
@@ -180,10 +229,11 @@ export function App() {
     }
   };
 
-
   useEffect(() => {
-    fetchAllData();
-  }, []);
+    if (isAuthenticated) {
+      fetchAllData();
+    }
+  }, [isAuthenticated]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -388,19 +438,29 @@ export function App() {
   // If still checking auth
   if (isInitializingAuth) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
+      <GorgeousLoader 
+        size="fullscreen" 
+        message="Starting MS Digital Store CRM..." 
+        subMessage="Connecting to cloud database..." 
+      />
     );
   }
 
   // If not authenticated, show login view
   if (!isAuthenticated) {
-    return <LoginView onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <ClickGlowEffect />
+        <LoginView onLoginSuccess={handleLoginSuccess} companySettings={companySettings} />
+      </>
+    );
   }
 
   return (
     <ErrorBoundary>
+      {/* Global Interactive Click Lighting Aura */}
+      <ClickGlowEffect />
+
       <div className="flex h-screen bg-gray-50 dark:bg-slate-950 text-gray-900 dark:text-gray-100 font-sans overflow-hidden">
         {/* Toast Notification */}
         {toastMessage && (
@@ -417,6 +477,9 @@ export function App() {
           isOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
           onQuickAction={() => setIsQuickActionOpen(true)}
+          companySettings={companySettings}
+          onLogout={handleLogout}
+          adminUsername={adminUsername}
         />
 
         {/* Main Workspace Area */}
@@ -434,6 +497,8 @@ export function App() {
             onCurrencyChange={setCurrency}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
+            onLogout={handleLogout}
+            adminUsername={adminUsername}
           />
 
           {/* Scrollable Body Content Switcher with Code-Splitting Suspense */}
@@ -506,11 +571,11 @@ export function App() {
                   onDeleteProfile={handleDeleteCustomer}
                   onNewSale={(customerId) => handleNavigate('invoices', customerId)}
                   onSendReminder={handleSendReminder}
-                  subscriptions={subscriptions.filter((s) => s.customerId === selectedCustomer.id)}
+                  subscriptions={subscriptions.filter((s) => s.customerId === selectedCustomer.id || (s as any).customer_id === selectedCustomer.id)}
                   purchases={[]} 
                   activities={[]} 
                   currency={currency}
-                  orders={orders.filter(o => o.customerId === selectedCustomer.id)}
+                  orders={orders.filter(o => o.customerId === selectedCustomer.id || (o as any).customer_id === selectedCustomer.id)}
                   serviceAccounts={serviceAccounts.filter(s => s.assignedCustomers?.some(c => (typeof c === 'string' ? c === selectedCustomer.name : (c.id === selectedCustomer.id || c.name === selectedCustomer.name))))}
                   onRefresh={fetchAllData}
                   initialProductId={selectedProductId}
@@ -526,6 +591,15 @@ export function App() {
                   onRefresh={fetchAllData}
                   onOpenCustomerProfile={handleOpenCustomerModal}
                   onCreateInvoice={() => setCurrentSection('invoices')}
+                />
+              )}
+
+              {currentSection === 'whatsapp' && (
+                <WhatsAppView
+                  customers={customers}
+                  subscriptions={subscriptions}
+                  currency={currency}
+                  companySettings={companySettings}
                 />
               )}
 
@@ -569,12 +643,21 @@ export function App() {
                   currency={currency}
                   onChangeCurrency={setCurrency}
                   onOpenInvoiceSettings={() => setCurrentSection('invoice-settings')}
+                  onSettingsUpdated={fetchCompanySettings}
                 />
               )}
 
               {currentSection === 'invoice-settings' && (
                 <InvoiceSettingsView
                   onBack={() => setCurrentSection('settings')}
+                />
+              )}
+
+              {currentSection === 'admin-profile' && (
+                <AdminProfileView
+                  adminUsername={adminUsername}
+                  onLogout={handleLogout}
+                  onUpdateAdminName={(newName) => setAdminUsername(newName)}
                 />
               )}
             </Suspense>

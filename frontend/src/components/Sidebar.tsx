@@ -22,6 +22,8 @@ import {
   Plus,
   HelpCircle,
   X,
+  MessageSquare,
+  LogOut,
 } from 'lucide-react';
 import { NavSection } from '../types';
 
@@ -33,6 +35,13 @@ interface SidebarProps {
   isOpen?: boolean;
   onCloseMobile?: () => void;
   onToggleSidebar?: () => void;
+  companySettings?: {
+    company_name?: string;
+    company_tagline?: string;
+    logo_url?: string;
+  };
+  onLogout?: () => void;
+  adminUsername?: string;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -43,6 +52,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen = false,
   onCloseMobile,
   onToggleSidebar,
+  companySettings,
+  onLogout,
+  adminUsername,
 }) => {
   const activeMobileOpen = isMobileOpen || isOpen;
   const handleClose = onCloseMobile || onToggleSidebar || (() => {});
@@ -53,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'dashboard' as NavSection, label: 'Dashboard', icon: LayoutDashboard },
         { id: 'customers' as NavSection, label: 'Customers', icon: Users },
         { id: 'subscriptions' as NavSection, label: 'Subscriptions', icon: Repeat },
+        { id: 'whatsapp' as NavSection, label: 'Chat', icon: MessageSquare },
         { id: 'inventory' as NavSection, label: 'Accounts & Slots', icon: Server },
         { id: 'products' as NavSection, label: 'Product Catalog', icon: Package },
       ],
@@ -70,16 +83,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const content = (
     <aside className="w-64 bg-[#111827] dark:bg-slate-950 text-gray-300 flex flex-col flex-shrink-0 h-full overflow-y-auto scrollbar-none border-r border-gray-800">
       {/* Brand Header */}
-      <div className="p-5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-            <Store className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-white font-bold text-base leading-tight tracking-tight">
-              MS Digital CRM
+      <div className="p-4 sm:p-5 flex items-center justify-between border-b border-gray-800/60">
+        <div className="flex items-center gap-3 min-w-0">
+          {companySettings?.logo_url ? (
+            <div className="w-10 h-10 rounded-xl bg-white/10 dark:bg-slate-900 border border-gray-700/60 p-1 flex items-center justify-center shadow-md shadow-blue-500/10 shrink-0 overflow-hidden">
+              <img 
+                src={companySettings.logo_url} 
+                alt="Logo" 
+                className="w-full h-full object-contain"
+                onError={(e) => {
+                  (e.target as HTMLElement).style.display = 'none';
+                }}
+              />
+            </div>
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
+              <Store className="w-5 h-5" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="text-white font-bold text-sm leading-tight tracking-tight truncate" title={companySettings?.company_name || 'MS Digital Store'}>
+              {companySettings?.company_name || 'MS Digital Store'}
             </h1>
-            <p className="text-xs text-gray-400 font-medium">Enterprise Admin</p>
+            <p className="text-[11px] text-gray-400 font-medium truncate mt-0.5" title={companySettings?.company_tagline || 'Enterprise Admin'}>
+              {companySettings?.company_tagline || 'Enterprise Admin'}
+            </p>
           </div>
         </div>
 
@@ -153,33 +181,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </div>
 
-      {/* Profile Footer */}
-      <div className="mt-auto p-3.5 border-t border-gray-800 bg-[#0d131f]">
+      {/* Profile & Logout Footer */}
+      <div className="mt-auto p-3.5 border-t border-gray-800 bg-[#0d131f] flex items-center justify-between gap-2">
         <button
           onClick={() => {
-            onNavigate('customer-profile');
+            onNavigate('admin-profile');
             handleClose();
           }}
-          className="w-full flex items-center justify-between hover:bg-gray-800/60 p-2 rounded-xl transition-colors text-left"
+          className={`flex-1 flex items-center gap-2.5 p-1.5 rounded-xl transition-all text-left min-w-0 cursor-pointer ${
+            currentSection === 'admin-profile'
+              ? 'bg-blue-600/20 border border-blue-500/30 ring-1 ring-blue-500/20'
+              : 'hover:bg-gray-800/60'
+          }`}
+          title="Admin Profile & Change Password"
         >
-          <div className="flex items-center gap-3 relative">
-            <div className="relative">
-              <img
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuC_GwvVxaojtMiDvS-XzeXFJdRbr_KGvoNKkNgrEJ28R5FjZe8fyilmwkO7L3Ufx79QDZY2pNJdvwL-IZaXCXjsyuWz6-VGZGO0u1MYGmSCkgrmEZLIXZoFnve2IUS15S1SoAZfvZe2bLk_bJZwJZtbcowBfkeO---fWMZFUjJnmpVhyo5PoHCaBSXO_JmFbHx95PhlIeXd5RbdVnMY-ho33NiS6aA8E6GZoJvWqV9JVCu6A8pK6cXR"
-                alt="Md. Munna Islam"
-                className="w-9 h-9 rounded-full object-cover border border-gray-700"
-              />
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-[#0d131f] rounded-full"></span>
-            </div>
-            <div className="overflow-hidden">
-              <p className="text-white text-xs font-semibold truncate leading-tight">
-                Md. Munna Islam
-              </p>
-              <p className="text-[11px] text-gray-400 truncate">Admin / MD</p>
-            </div>
+          <div className="relative shrink-0">
+            <img
+              src="https://lh3.googleusercontent.com/aida-public/AB6AXuC_GwvVxaojtMiDvS-XzeXFJdRbr_KGvoNKkNgrEJ28R5FjZe8fyilmwkO7L3Ufx79QDZY2pNJdvwL-IZaXCXjsyuWz6-VGZGO0u1MYGmSCkgrmEZLIXZoFnve2IUS15S1SoAZfvZe2bLk_bJZwJZtbcowBfkeO---fWMZFUjJnmpVhyo5PoHCaBSXO_JmFbHx95PhlIeXd5RbdVnMY-ho33NiS6aA8E6GZoJvWqV9JVCu6A8pK6cXR"
+              alt="Md. Munna Islam"
+              className="w-8 h-8 rounded-full object-cover border border-gray-700"
+            />
+            <span className="absolute bottom-0 right-0 w-2 h-2 bg-emerald-500 border-2 border-[#0d131f] rounded-full"></span>
           </div>
-          <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+          <div className="overflow-hidden min-w-0">
+            <p className="text-white text-xs font-semibold truncate leading-tight">
+              {adminUsername || 'Munna Islam'}
+            </p>
+            <p className="text-[10px] text-emerald-400 font-medium truncate">SuperAdmin (Profile)</p>
+          </div>
         </button>
+
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="p-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 rounded-xl transition-colors shrink-0"
+            title="Sign Out / Logout"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </aside>
   );

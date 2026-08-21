@@ -1,0 +1,41 @@
+{
+  "autoRules": {
+    "expiringSoon": {
+      "enabled": true,
+      "daysBefore": 3,
+      "templateId": "tpl_expiring_soon"
+    },
+    "expired": {
+      "enabled": true,
+      "templateId": "tpl_expired"
+    },
+    "dueReminder": {
+      "enabled": true,
+      "templateId": "tpl_due_reminder"
+    },
+    "orderWelcome": {
+      "enabled": true,
+      "templateId": "tpl_order_welcome"
+    }
+  },
+  "templates": [
+    {
+      "id": "tpl_order_welcome",
+      "name": "New Order Welcome",
+      "category": "Order",
+      "body": "Welcome {customer_name}! Your order for {product_name} is active."
+    }
+  ],
+  "quickReplies": [
+    {
+      "id": "qr_payment",
+      "label": "Payment Info",
+      "shortcut": "/pay",
+      "text": "Send payment to: 01XXXXXXX"
+    }
+  ],
+  "settings": {
+    "antiBanDelaySeconds": 4,
+    "sendTypingPresence": true
+  }
+}

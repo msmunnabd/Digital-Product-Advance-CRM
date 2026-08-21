@@ -286,8 +286,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          to: email,
+          to: email.trim(),
           subject: subject || 'Reminder from MS Digital Store',
+          text: `Dear Customer,\nThis is a reminder regarding your active digital services with MS Digital Store. Please contact us to complete renewals.\n\nThank you!`,
           html: `<p>Dear Customer,</p><p>This is a reminder regarding your active digital services with <strong>MS Digital Store</strong>. Please contact us or login to complete renewals.</p><p>Thank you!</p>`
         })
       });

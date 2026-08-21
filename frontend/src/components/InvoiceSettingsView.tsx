@@ -5,9 +5,10 @@ import { fetchWithAuth } from '../utils/api';
 interface InvoiceSettingsViewProps {
   onBack: () => void;
   embedded?: boolean;
+  onSettingsUpdated?: () => void;
 }
 
-export const InvoiceSettingsView: React.FC<InvoiceSettingsViewProps> = ({ onBack, embedded = false }) => {
+export const InvoiceSettingsView: React.FC<InvoiceSettingsViewProps> = ({ onBack, embedded = false, onSettingsUpdated }) => {
   // Section 1: Header & Branding
   const [companyName, setCompanyName] = useState('');
   const [companyTagline, setCompanyTagline] = useState('');
@@ -179,7 +180,10 @@ export const InvoiceSettingsView: React.FC<InvoiceSettingsViewProps> = ({ onBack
           currency: currency,
         }),
       });
-      alert('Settings saved successfully!');
+      if (onSettingsUpdated) {
+        onSettingsUpdated();
+      }
+      alert('Invoice settings saved successfully!');
     } catch (err) {
       console.error(err);
       alert('Failed to save settings');
@@ -300,7 +304,7 @@ export const InvoiceSettingsView: React.FC<InvoiceSettingsViewProps> = ({ onBack
             {renderToggle('Show Bill To', 'Display Bill To section', showBillTo, setShowBillTo)}
             {renderToggle('Show Payment Details', 'Display payment methods details', showPaymentDetails, setShowPaymentDetails)}
             {renderToggle('Show Email Column', 'Show email column in items', showEmailColumn, setShowEmailColumn)}
-            {renderToggle('Show Invoice Date', 'Display invoice issue date', showInvoiceDate, setShowInvoiceDate)}
+            {renderToggle('Show Issue Date', 'Display invoice issue date', showInvoiceDate, setShowInvoiceDate)}
             {renderToggle('Show Due Date', 'Display invoice due date', showDueDate, setShowDueDate)}
             {renderToggle('Show Item Description', 'Show item description below name', showItemDescription, setShowItemDescription)}
             {renderToggle('Show Warranty Column', 'Show warranty column in items', showWarrantyColumn, setShowWarrantyColumn)}
