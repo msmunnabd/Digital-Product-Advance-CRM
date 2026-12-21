@@ -1,5 +1,15 @@
 const ftp = require('basic-ftp');
 const fs = require('fs');
+const path = require('path');
+try { require('dotenv').config({ path: path.resolve(__dirname, '../backend/.env') }); } catch (e) {}
+
+// Secrets come from environment variables (see backend/.env.example). Never hardcode them here.
+const required = ['DB_USER', 'DB_NAME', 'DB_PASSWORD', 'JWT_SECRET'];
+const missing = required.filter((k) => !process.env[k]);
+if (missing.length) {
+  console.error('Missing environment variables: ' + missing.join(', '));
+  process.exit(1);
+}
 
 async function fixHtaccess() {
   const client = new ftp.Client();
@@ -36,11 +46,12 @@ PassengerAppLogFile "/home/msdigita/crm.msdigitalstore.com/passenger.log"
 # DO NOT REMOVE OR MODIFY. CLOUDLINUX ENV VARS CONFIGURATION BEGIN
 <IfModule Litespeed>
 SetEnv DB_HOST localhost
-SetEnv DB_USER msdigita_crm
-SetEnv DB_NAME msdigita_crm
-SetEnv JWT_SECRET ms_digital_store_crm_secret_key_2026
+SetEnv DB_USER ${process.env.DB_USER}
+SetEnv DB_NAME ${process.env.DB_NAME}
+SetEnv JWT_SECRET ${process.env.JWT_SECRET}
 SetEnv NODE_ENV production
-SetEnv DB_PASSWORD Aa@220225223
+SetEnv DB_PASSWORD ${process.env.DB_PASSWORD}
+SetEnv DEPLOY_SECRET ${process.env.DEPLOY_SECRET || ''}
 </IfModule>
 # DO NOT REMOVE OR MODIFY. CLOUDLINUX ENV VARS CONFIGURATION END
 `;
