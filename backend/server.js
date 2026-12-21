@@ -247,21 +247,20 @@ async function initAuthTables() {
       await conn.execute('ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL');
     } catch (e) {}
 
-    // Ensure munnaislam22022@gmail.com exists with the specified password
-    const [existing] = await conn.execute('SELECT * FROM users WHERE LOWER(email) = ?', ['munnaislam22022@gmail.com']);
-    const hashedPassword = await bcrypt.hash('Mu@2220225223', 10);
-    
-    if (existing.length === 0) {
+    // Seed the first admin only when the users table is empty.
+    // Credentials come from ADMIN_EMAIL / ADMIN_PASSWORD; existing passwords are never reset on boot.
+    const [[{ userCount }]] = await conn.execute('SELECT COUNT(*) AS userCount FROM users');
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+    if (userCount === 0 && adminEmail && adminPassword) {
+      const hashedPassword = await bcrypt.hash(adminPassword, 10);
       await conn.execute(`
         INSERT INTO users (name, email, password, role, status)
         VALUES (?, ?, ?, 'SuperAdmin', 'Active')
-      `, ['Munna Islam', 'munnaislam22022@gmail.com', hashedPassword]);
-      console.log('✅ Master Admin (munnaislam22022@gmail.com) initialized successfully.');
-    } else {
-      await conn.execute(`
-        UPDATE users SET password = ?, name = 'Munna Islam', role = 'SuperAdmin', status = 'Active' 
-        WHERE LOWER(email) = ?
-      `, [hashedPassword, 'munnaislam22022@gmail.com']);
+      `, [process.env.ADMIN_NAME || 'Admin', adminEmail, hashedPassword]);
+      console.log('✅ Initial SuperAdmin created from ADMIN_EMAIL.');
+    } else if (userCount === 0) {
+      console.warn('⚠️ No users exist. Set ADMIN_EMAIL and ADMIN_PASSWORD to create the first admin.');
     }
     await conn.end();
   } catch (err) {
@@ -2173,7 +2172,7 @@ app.post('/api/send-email', async (req, res) => {
 // System Hot-Restart Endpoint (triggers Passenger process respawn)
 app.post('/api/system/restart', (req, res) => {
   const secret = req.headers['x-deploy-secret'] || req.query.secret;
-  if (secret !== 'crm_auto_restart_secret_2026') {
+  if (!process.env.DEPLOY_SECRET || secret !== process.env.DEPLOY_SECRET) {
     return res.status(403).json({ error: 'Unauthorized restart request' });
   }
   res.json({ success: true, message: 'Server worker restarting with latest files...' });
